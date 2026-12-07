@@ -10,10 +10,13 @@ export default function CatToiletLogItem({
   id,
   changedAt,
   staffName,
+  logType,
 }: {
   id: string;
   changedAt: string;
   staffName?: string | null;
+  /** 指定すると日時の前に種類のバッジを表示する（砂とシーツが混ざる履歴ページ用） */
+  logType?: string | null;
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
@@ -74,6 +77,17 @@ export default function CatToiletLogItem({
   return (
     <div className="flex items-center justify-between py-0.5 gap-2">
       <span className="text-xs text-gray-500 min-w-0">
+        {logType && (
+          <span
+            className={`mr-1.5 px-1.5 py-0.5 rounded text-[10px] font-medium ${
+              logType === "sand"
+                ? "bg-amber-100 text-amber-800"
+                : "bg-sky-100 text-sky-800"
+            }`}
+          >
+            {logType === "sand" ? "🪣 砂" : "📋 シーツ"}
+          </span>
+        )}
         {format(new Date(changedAt), "M/d(E) HH:mm", { locale: ja })}
         <span className="ml-1.5 text-gray-400">
           {staffName ? `👤 ${staffName}` : "👤 記録者不明"}

@@ -1,28 +1,66 @@
 import { prisma } from "@/lib/prisma";
 import { differenceInDays, format } from "date-fns";
 import { ja } from "date-fns/locale";
+import Link from "next/link";
 import CatToiletButtons from "@/components/CatToiletButtons";
 import CatToiletLogItem from "@/components/CatToiletLogItem";
 import CatToiletTypeToggle from "@/components/CatToiletTypeToggle";
 
 const SAND_ALERT_DAYS = 30;
 const SHEET_ALERT_DAYS = 7;
+// 一覧カードに表示する履歴の件数（砂・シーツそれぞれ）。これより古い記録は履歴ページで見る
+const LOGS_PER_TYPE = 5;
+
+type LogRow = {
+  id: string;
+  animalId: string;
+  changedAt: Date;
+  staffName: string | null;
+};
 
 export default async function CatToiletPage() {
   const cats = await prisma.animal.findMany({
     where: { isActive: true, species: "猫" },
     orderBy: { name: "asc" },
-    select: {
-      id: true,
-      name: true,
-      usesSystemToilet: true,
-      catToiletLogs: {
-        orderBy: { changedAt: "desc" },
-        take: 10,
-        select: { id: true, logType: true, changedAt: true, staffName: true },
-      },
-    },
+    select: { id: true, name: true, usesSystemToilet: true },
   });
+
+  const catIds = cats.map((c) => c.id);
+
+  // 砂とシーツは交換の頻度が違うため、必ず種類ごとに分けて取得する。
+  // まとめて「直近N件」で取ると、頻繁に替える方の記録で埋まって
+  // もう一方の最終交換日が表示から消えてしまう。
+  const [sandRows, sheetRows] = catIds.length
+    ? await Promise.all([
+        prisma.catToiletLog.findMany({
+          where: { animalId: { in: catIds }, logType: "sand" },
+          orderBy: { changedAt: "desc" },
+          select: { id: true, animalId: true, changedAt: true, staffName: true },
+        }),
+        prisma.catToiletLog.findMany({
+          where: { animalId: { in: catIds }, logType: "sheet" },
+          orderBy: { changedAt: "desc" },
+          select: { id: true, animalId: true, changedAt: true, staffName: true },
+        }),
+      ])
+    : [[] as LogRow[], [] as LogRow[]];
+
+  // 新しい順に並んでいるので、個体ごとに先頭 LOGS_PER_TYPE 件が最新分になる
+  function groupByAnimal(rows: LogRow[]) {
+    const map = new Map<string, LogRow[]>();
+    for (const row of rows) {
+      const list = map.get(row.animalId);
+      if (!list) {
+        map.set(row.animalId, [row]);
+      } else if (list.length < LOGS_PER_TYPE) {
+        list.push(row);
+      }
+    }
+    return map;
+  }
+
+  const sandByCat = groupByAnimal(sandRows);
+  const sheetByCat = groupByAnimal(sheetRows);
 
   const now = new Date();
 
@@ -41,6 +79,7 @@ export default async function CatToiletPage() {
         <span>🟡 <span className="text-amber-700 font-medium">砂（全替）</span>：{SAND_ALERT_DAYS}日以上でアラート</span>
         <span>🟡 <span className="text-sky-700 font-medium">シーツ</span>：{SHEET_ALERT_DAYS}日以上でアラート</span>
         <span className="text-gray-400">※ 個体名の下のボタンでトイレの種類を切り替えられます（猫砂のみの子はシーツ欄が非表示になります）</span>
+        <span className="text-gray-400">※ カードに出るのは直近{LOGS_PER_TYPE}件ずつ。それより前は「履歴をすべて見る」から</span>
       </div>
 
       {cats.length === 0 ? (
@@ -50,8 +89,8 @@ export default async function CatToiletPage() {
       ) : (
         <div className="grid gap-4 sm:grid-cols-2">
           {cats.map((cat) => {
-            const sandLogs = cat.catToiletLogs.filter((l) => l.logType === "sand");
-            const sheetLogs = cat.catToiletLogs.filter((l) => l.logType === "sheet");
+            const sandLogs = sandByCat.get(cat.id) ?? [];
+            const sheetLogs = sheetByCat.get(cat.id) ?? [];
             const latestSand = sandLogs[0] ?? null;
             const latestSheet = sheetLogs[0] ?? null;
             const sandDays = daysSince(latestSand?.changedAt ?? null);
@@ -150,6 +189,13 @@ export default async function CatToiletPage() {
                 )}
 
                 <CatToiletButtons animalId={cat.id} usesSystemToilet={cat.usesSystemToilet} />
+
+                <Link
+                  href={`/cat-toilet/${cat.id}/history`}
+                  className="block mt-2 text-center text-xs text-green-700 hover:text-green-800 hover:underline"
+                >
+                  📜 履歴をすべて見る →
+                </Link>
               </div>
             );
           })}
