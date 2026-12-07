@@ -3,6 +3,7 @@ import { differenceInDays, format } from "date-fns";
 import { ja } from "date-fns/locale";
 import CatToiletButtons from "@/components/CatToiletButtons";
 import CatToiletLogItem from "@/components/CatToiletLogItem";
+import CatToiletTypeToggle from "@/components/CatToiletTypeToggle";
 
 const SAND_ALERT_DAYS = 30;
 const SHEET_ALERT_DAYS = 7;
@@ -14,10 +15,11 @@ export default async function CatToiletPage() {
     select: {
       id: true,
       name: true,
+      usesSystemToilet: true,
       catToiletLogs: {
         orderBy: { changedAt: "desc" },
         take: 10,
-        select: { id: true, logType: true, changedAt: true },
+        select: { id: true, logType: true, changedAt: true, staffName: true },
       },
     },
   });
@@ -38,6 +40,7 @@ export default async function CatToiletPage() {
       <div className="mb-4 text-xs text-gray-500 bg-gray-50 rounded-lg px-4 py-2 flex flex-wrap gap-x-4 gap-y-1">
         <span>🟡 <span className="text-amber-700 font-medium">砂（全替）</span>：{SAND_ALERT_DAYS}日以上でアラート</span>
         <span>🟡 <span className="text-sky-700 font-medium">シーツ</span>：{SHEET_ALERT_DAYS}日以上でアラート</span>
+        <span className="text-gray-400">※ 個体名の下のボタンでトイレの種類を切り替えられます（猫砂のみの子はシーツ欄が非表示になります）</span>
       </div>
 
       {cats.length === 0 ? (
@@ -54,7 +57,9 @@ export default async function CatToiletPage() {
             const sandDays = daysSince(latestSand?.changedAt ?? null);
             const sheetDays = daysSince(latestSheet?.changedAt ?? null);
             const sandAlert = sandDays === null || sandDays >= SAND_ALERT_DAYS;
-            const sheetAlert = sheetDays === null || sheetDays >= SHEET_ALERT_DAYS;
+            // 猫砂のみの個体はシーツのアラートを出さない
+            const sheetAlert =
+              cat.usesSystemToilet && (sheetDays === null || sheetDays >= SHEET_ALERT_DAYS);
 
             return (
               <div
@@ -63,10 +68,13 @@ export default async function CatToiletPage() {
                   sandAlert || sheetAlert ? "border-red-400" : "border-green-400"
                 }`}
               >
-                <div className="font-bold text-gray-800 text-base mb-3">🐱 {cat.name}</div>
+                <div className="mb-3">
+                  <div className="font-bold text-gray-800 text-base mb-1.5">🐱 {cat.name}</div>
+                  <CatToiletTypeToggle animalId={cat.id} usesSystemToilet={cat.usesSystemToilet} />
+                </div>
 
                 {/* 砂（全替） */}
-                <div className={`rounded-lg px-3 py-2 mb-2 ${sandAlert ? "bg-red-50" : "bg-amber-50"}`}>
+                <div className={`rounded-lg px-3 py-2 ${sandAlert ? "bg-red-50" : "bg-amber-50"} ${cat.usesSystemToilet ? "mb-2" : ""}`}>
                   <div className="flex items-center justify-between">
                     <span className="text-sm font-medium text-gray-700">🪣 猫砂（全替）</span>
                     {sandAlert && (
@@ -80,6 +88,9 @@ export default async function CatToiletPage() {
                       <>
                         最終交換：{format(latestSand.changedAt, "M月d日(E)", { locale: ja })}
                         　<span className="font-semibold">{sandDays}日経過</span>
+                        {latestSand.staffName && (
+                          <span className="text-gray-400">　👤 {latestSand.staffName}</span>
+                        )}
                       </>
                     ) : (
                       <span className="text-red-500 font-medium">記録なし ⚠️</span>
@@ -92,46 +103,53 @@ export default async function CatToiletPage() {
                           key={log.id}
                           id={log.id}
                           changedAt={log.changedAt.toISOString()}
+                          staffName={log.staffName}
                         />
                       ))}
                     </div>
                   )}
                 </div>
 
-                {/* シーツ */}
-                <div className={`rounded-lg px-3 py-2 ${sheetAlert ? "bg-red-50" : "bg-sky-50"}`}>
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm font-medium text-gray-700">📋 トイレシーツ</span>
-                    {sheetAlert && (
-                      <span className="text-xs font-bold text-red-600 bg-red-100 px-2 py-0.5 rounded-full">
-                        ⚠️ 要交換
-                      </span>
-                    )}
-                  </div>
-                  <div className={`text-xs mt-1 ${sheetAlert ? "text-red-600" : "text-gray-500"}`}>
-                    {latestSheet ? (
-                      <>
-                        最終交換：{format(latestSheet.changedAt, "M月d日(E)", { locale: ja })}
-                        　<span className="font-semibold">{sheetDays}日経過</span>
-                      </>
-                    ) : (
-                      <span className="text-red-500 font-medium">記録なし ⚠️</span>
-                    )}
-                  </div>
-                  {sheetLogs.length > 0 && (
-                    <div className="mt-2 border-t border-sky-100 pt-1.5 space-y-0.5">
-                      {sheetLogs.map((log) => (
-                        <CatToiletLogItem
-                          key={log.id}
-                          id={log.id}
-                          changedAt={log.changedAt.toISOString()}
-                        />
-                      ))}
+                {/* シーツ（システムトイレの個体のみ） */}
+                {cat.usesSystemToilet && (
+                  <div className={`rounded-lg px-3 py-2 ${sheetAlert ? "bg-red-50" : "bg-sky-50"}`}>
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-medium text-gray-700">📋 トイレシーツ</span>
+                      {sheetAlert && (
+                        <span className="text-xs font-bold text-red-600 bg-red-100 px-2 py-0.5 rounded-full">
+                          ⚠️ 要交換
+                        </span>
+                      )}
                     </div>
-                  )}
-                </div>
+                    <div className={`text-xs mt-1 ${sheetAlert ? "text-red-600" : "text-gray-500"}`}>
+                      {latestSheet ? (
+                        <>
+                          最終交換：{format(latestSheet.changedAt, "M月d日(E)", { locale: ja })}
+                          　<span className="font-semibold">{sheetDays}日経過</span>
+                          {latestSheet.staffName && (
+                            <span className="text-gray-400">　👤 {latestSheet.staffName}</span>
+                          )}
+                        </>
+                      ) : (
+                        <span className="text-red-500 font-medium">記録なし ⚠️</span>
+                      )}
+                    </div>
+                    {sheetLogs.length > 0 && (
+                      <div className="mt-2 border-t border-sky-100 pt-1.5 space-y-0.5">
+                        {sheetLogs.map((log) => (
+                          <CatToiletLogItem
+                            key={log.id}
+                            id={log.id}
+                            changedAt={log.changedAt.toISOString()}
+                            staffName={log.staffName}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
 
-                <CatToiletButtons animalId={cat.id} />
+                <CatToiletButtons animalId={cat.id} usesSystemToilet={cat.usesSystemToilet} />
               </div>
             );
           })}

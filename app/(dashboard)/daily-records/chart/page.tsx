@@ -133,6 +133,7 @@ export default async function StoolChartPage({
         <span><span className="text-green-700 font-bold">○</span> 良好</span>
         <span><span className="text-amber-700 font-bold">△</span> 軟便／少ない</span>
         <span><span className="text-red-700 font-bold">×</span> 下痢</span>
+        <span><span className="font-bold">🩸</span> <span className="text-rose-700 font-medium">血便／血尿</span></span>
         <span><span className="text-slate-500 font-bold">－</span> 出なかった</span>
       </div>
 

@@ -9,9 +9,11 @@ import { ja } from "date-fns/locale";
 export default function CatToiletLogItem({
   id,
   changedAt,
+  staffName,
 }: {
   id: string;
   changedAt: string;
+  staffName?: string | null;
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
@@ -70,11 +72,14 @@ export default function CatToiletLogItem({
   }
 
   return (
-    <div className="flex items-center justify-between py-0.5">
-      <span className="text-xs text-gray-500">
+    <div className="flex items-center justify-between py-0.5 gap-2">
+      <span className="text-xs text-gray-500 min-w-0">
         {format(new Date(changedAt), "M/d(E) HH:mm", { locale: ja })}
+        <span className="ml-1.5 text-gray-400">
+          {staffName ? `👤 ${staffName}` : "👤 記録者不明"}
+        </span>
       </span>
-      <div className="flex gap-3">
+      <div className="flex gap-3 shrink-0">
         <button
           onClick={() => setEditing(true)}
           disabled={busy}

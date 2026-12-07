@@ -24,12 +24,14 @@ function stoolCls(v: string | null) {
   if (v === "良好") return "text-green-900 bg-green-100 border-green-400";
   if (v === "軟便") return "text-amber-900 bg-amber-100 border-amber-400";
   if (v === "下痢") return "text-red-900 bg-red-100 border-red-500";
+  if (v === "血便") return "text-white bg-rose-600 border-rose-700";
   return "text-slate-700 bg-slate-100 border-slate-400";
 }
 function urineCls(v: string | null) {
   if (!v) return "text-gray-400 bg-gray-50 border-gray-200";
   if (v === "普通") return "text-blue-900 bg-blue-100 border-blue-400";
   if (v === "少ない") return "text-orange-900 bg-orange-100 border-orange-400";
+  if (v === "血尿") return "text-white bg-rose-600 border-rose-700";
   return "text-slate-700 bg-slate-100 border-slate-400";
 }
 
@@ -145,6 +147,7 @@ export default function ExcretionChartClient({ animals, dates, initialData }: Pr
                             <option value="良好">○ 良好</option>
                             <option value="軟便">△ 軟便</option>
                             <option value="下痢">× 下痢</option>
+                            <option value="血便">🩸 血便</option>
                             <option value="なし">－ なし</option>
                           </select>
                         </div>
@@ -159,6 +162,7 @@ export default function ExcretionChartClient({ animals, dates, initialData }: Pr
                             <option value="">未記録</option>
                             <option value="普通">○ 普通</option>
                             <option value="少ない">△ 少ない</option>
+                            <option value="血尿">🩸 血尿</option>
                             <option value="なし">－ なし</option>
                           </select>
                         </div>

@@ -49,6 +49,9 @@ model Animal {
   weightRecords  WeightRecord[]
   events         AnimalEvent[]
   catToiletLogs  CatToiletLog[]
+
+  // 猫のトイレ種別：true=システムトイレ（砂＋シーツ）、false=猫砂のみ
+  usesSystemToilet Boolean      @default(true)
 }
 
 model DailyRecord {
@@ -153,6 +156,8 @@ model CatToiletLog {
   animal    Animal   @relation(fields: [animalId], references: [id])
   logType   String   // "sand" | "sheet"
   changedAt DateTime
+  staffId   String?
+  staffName String?
   notes     String?
   createdAt DateTime @default(now())
 }
