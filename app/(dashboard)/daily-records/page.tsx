@@ -3,6 +3,7 @@ import Link from "next/link";
 import { format } from "date-fns";
 import { ja } from "date-fns/locale";
 import { unstable_cache } from "next/cache";
+import DailyRecordExport from "@/components/DailyRecordExport";
 
 const getActiveAnimals = unstable_cache(
   () =>
@@ -81,8 +82,12 @@ export default async function DailyRecordsPage({
           href="/daily-records/chart"
           className="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm hover:bg-blue-700"
         >
-          🚽 便チェック表
+          🚽 排泄チェック表
         </Link>
+      </div>
+
+      <div className="mb-5 flex justify-end">
+        <DailyRecordExport animals={animals} defaultAnimalId={animalId} />
       </div>
 
       {/* 動物グリッド — 記録登録のショートカット */}
