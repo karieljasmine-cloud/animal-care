@@ -21,6 +21,7 @@ export async function createAnimalEvent(formData: FormData) {
   }
 
   const animal = await prisma.animal.findUnique({ where: { id: animalId }, select: { name: true } });
+  const user = session.user as { id: string; name?: string };
 
   await prisma.animalEvent.create({
     data: {
@@ -29,10 +30,12 @@ export async function createAnimalEvent(formData: FormData) {
       eventType,
       title,
       notes: notes || null,
+      // 誰が記録したかをカレンダーに出せるように控えておく
+      staffId: user.id,
+      staffName: user.name ?? null,
     },
   });
 
-  const user = session.user as { id: string; name?: string };
   await createAuditLog(user.id, user.name ?? "不明", "特記事項 追加", `${animal?.name ?? animalId}「${title}」(${eventDate})`);
 
   updateTag("animal-events");

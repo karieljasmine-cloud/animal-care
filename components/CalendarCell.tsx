@@ -1,6 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
+import DeleteEventButton from "@/components/DeleteEventButton";
+import DeleteDrEventButton from "@/components/DeleteDrEventButton";
 
 const EVENT_TYPE_CONFIG = {
   adHocMed: { color: "bg-purple-100 text-purple-800", icon: "💊", label: "突発的なお薬" },
@@ -17,7 +20,12 @@ type CellEvent = {
   eventType: string;
   title: string;
   animalName: string;
+  notes?: string | null;
+  /** 記録した人。分からない古い記録では空 */
+  staffName?: string | null;
   isFromDailyRecord?: boolean;
+  /** 日次記録から来たイベントのとき、その記録のID */
+  dailyRecordId?: string;
 };
 
 type Props = {
@@ -114,6 +122,42 @@ export default function CalendarCell({ dayNum, inMonth, today, dow, events }: Pr
                     </div>
                     <div className="text-sm font-bold mt-0.5">{ev.animalName}</div>
                     <div className="text-xs mt-0.5 opacity-80">{ev.title}</div>
+                    {ev.notes && (
+                      <div className="text-xs mt-1 opacity-70 whitespace-pre-wrap">{ev.notes}</div>
+                    )}
+                    <div className="mt-2 pt-1.5 border-t border-current/15 flex items-center justify-between gap-2">
+                      <span className="text-xs opacity-70 truncate">
+                        👤 {ev.staffName || "記録者不明"}
+                      </span>
+                      <span className="flex items-center gap-1 shrink-0">
+                        {ev.isFromDailyRecord ? (
+                          ev.dailyRecordId && (
+                            <>
+                              <Link
+                                href={`/daily-records/${ev.dailyRecordId}/edit`}
+                                className="text-xs underline hover:no-underline px-1 py-0.5"
+                              >
+                                編集
+                              </Link>
+                              <DeleteDrEventButton
+                                dailyRecordId={ev.dailyRecordId}
+                                eventType={ev.eventType as "care" | "injury" | "inHeat" | "health"}
+                              />
+                            </>
+                          )
+                        ) : (
+                          <>
+                            <Link
+                              href={`/events/${ev.id}/edit`}
+                              className="text-xs underline hover:no-underline px-1 py-0.5"
+                            >
+                              編集
+                            </Link>
+                            <DeleteEventButton id={ev.id} />
+                          </>
+                        )}
+                      </span>
+                    </div>
                   </div>
                 );
               })}

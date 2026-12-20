@@ -157,6 +157,9 @@ model AnimalEvent {
   eventType String
   title     String
   notes     String?
+  // 記録した人（AuditLog と同じく User へのリレーションは張らず、名前も控える）
+  staffId   String?
+  staffName String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }

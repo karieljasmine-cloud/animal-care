@@ -15,20 +15,10 @@ import {
 import { ja } from "date-fns/locale";
 import { unstable_cache } from "next/cache";
 import AnimalSelectorClient from "@/components/AnimalSelectorClient";
-import DeleteEventButton from "@/components/DeleteEventButton";
-import DeleteDrEventButton from "@/components/DeleteDrEventButton";
 import CalendarCell from "@/components/CalendarCell";
 import FilterTabs from "@/components/FilterTabs";
 
-const EVENT_TYPE_CONFIG = {
-  adHocMed: { label: "突発的なお薬", color: "bg-purple-100 text-purple-800", dotColor: "bg-purple-500", icon: "💊" },
-  care: { label: "ケア", color: "bg-blue-100 text-blue-800", dotColor: "bg-blue-500", icon: "✂️" },
-  injury: { label: "怪我・異常", color: "bg-red-100 text-red-800", dotColor: "bg-red-500", icon: "🩹" },
-  inHeat: { label: "ヒート", color: "bg-pink-100 text-pink-800", dotColor: "bg-pink-500", icon: "🌸" },
-  health: { label: "健康状態", color: "bg-teal-100 text-teal-800", dotColor: "bg-teal-500", icon: "🏥" },
-} as const;
-
-type EventType = keyof typeof EVENT_TYPE_CONFIG;
+// 種別ごとの色とアイコンは、表示する側（CalendarCell）が持っている
 
 type DisplayEvent = {
   id: string;
@@ -37,6 +27,8 @@ type DisplayEvent = {
   title: string;
   notes: string | null;
   animal: { id: string; name: string };
+  /** 記録した人。監査ログが無い古い記録では空 */
+  staffName: string | null;
   isFromDailyRecord: boolean;
   dailyRecordId?: string;
 };
@@ -112,6 +104,7 @@ function getCalendarData(monthStr: string, animalId: string, type: string, speci
                 notes: true,
                 animalId: true,
                 animal: { select: { id: true, name: true } },
+                staff: { select: { name: true } },
               },
               orderBy: { recordDate: "asc" },
             })
@@ -167,6 +160,7 @@ export default async function EventsCalendarPage({
         title: careItems.join("・"),
         notes: null,
         animal: dr.animal,
+        staffName: dr.staff.name,
         isFromDailyRecord: true,
         dailyRecordId: dr.id,
       });
@@ -179,6 +173,7 @@ export default async function EventsCalendarPage({
         title: dr.injury,
         notes: null,
         animal: dr.animal,
+        staffName: dr.staff.name,
         isFromDailyRecord: true,
         dailyRecordId: dr.id,
       });
@@ -191,6 +186,7 @@ export default async function EventsCalendarPage({
         title: "ヒート",
         notes: null,
         animal: dr.animal,
+        staffName: dr.staff.name,
         isFromDailyRecord: true,
         dailyRecordId: dr.id,
       });
@@ -208,6 +204,7 @@ export default async function EventsCalendarPage({
         title: healthParts.join(" / ") || "健康記録",
         notes: dr.notes,
         animal: dr.animal,
+        staffName: dr.staff.name,
         isFromDailyRecord: true,
         dailyRecordId: dr.id,
       });
@@ -223,6 +220,7 @@ export default async function EventsCalendarPage({
       title: ev.title,
       notes: ev.notes,
       animal: ev.animal,
+      staffName: ev.staffName,
       isFromDailyRecord: false,
     })),
     ...drEvents,
@@ -350,7 +348,10 @@ export default async function EventsCalendarPage({
                   eventType: ev.eventType,
                   title: ev.title,
                   animalName: ev.animal.name,
+                  notes: ev.notes,
+                  staffName: ev.staffName,
                   isFromDailyRecord: ev.isFromDailyRecord,
+                  dailyRecordId: ev.dailyRecordId,
                 }))}
               />
             );
@@ -358,84 +359,11 @@ export default async function EventsCalendarPage({
         </div>
       </div>
 
-      {/* Event list for the month */}
-      <h2 className="text-base font-semibold text-gray-700 mb-3">
-        {format(currentDate, "M月", { locale: ja })}のイベント一覧
-        {allEvents.length > 0 && (
-          <span className="text-sm font-normal text-gray-400 ml-2">（{allEvents.length}件）</span>
-        )}
-      </h2>
-
-      {allEvents.length === 0 ? (
-        <div className="bg-white rounded-xl shadow-sm p-8 text-center text-gray-400 text-sm">
-          この月の記録はありません
-          <div className="mt-3">
-            <Link href="/events/new" className="text-green-600 hover:underline">
-              ＋ 記録を追加する
-            </Link>
-          </div>
-        </div>
-      ) : (
-        <div className="space-y-2">
-          {allEvents.map((ev) => {
-            const cfg = EVENT_TYPE_CONFIG[ev.eventType as EventType];
-            return (
-              <div
-                key={ev.id}
-                className="bg-white rounded-lg shadow-sm px-4 py-3 flex items-start justify-between gap-3"
-              >
-                <div className="flex items-start gap-3 min-w-0">
-                  <span
-                    className={`text-xs px-2 py-0.5 rounded-full font-medium mt-0.5 whitespace-nowrap shrink-0 ${cfg?.color ?? "bg-gray-100 text-gray-700"}`}
-                  >
-                    {cfg?.icon} {cfg?.label ?? ev.eventType}
-                  </span>
-                  <div className="min-w-0">
-                    <div className="text-sm font-medium text-gray-800">
-                      <span className="text-gray-500 mr-1">
-                        {format(new Date(ev.eventDate), "M/d(E)", { locale: ja })}
-                      </span>
-                      {ev.animal.name}：{ev.title}
-                    </div>
-                    {ev.notes && (
-                      <div className="text-xs text-gray-500 mt-0.5 truncate">{ev.notes}</div>
-                    )}
-                    {ev.isFromDailyRecord && (
-                      <div className="text-xs text-gray-400 mt-0.5">日次記録より自動表示</div>
-                    )}
-                  </div>
-                </div>
-                {ev.isFromDailyRecord ? (
-                  ev.dailyRecordId && (
-                    <div className="flex items-center gap-1 shrink-0">
-                      <Link
-                        href={`/daily-records/${ev.dailyRecordId}/edit`}
-                        className="text-xs text-blue-500 hover:text-blue-700 whitespace-nowrap px-2 py-1 rounded hover:bg-blue-50 transition-colors"
-                      >
-                        編集
-                      </Link>
-                      <DeleteDrEventButton
-                        dailyRecordId={ev.dailyRecordId}
-                        eventType={ev.eventType as "care" | "injury" | "inHeat" | "health"}
-                      />
-                    </div>
-                  )
-                ) : (
-                  <div className="flex items-center gap-1 shrink-0">
-                    <Link
-                      href={`/events/${ev.id}/edit`}
-                      className="text-xs text-blue-500 hover:text-blue-700 whitespace-nowrap px-2 py-1 rounded hover:bg-blue-50 transition-colors"
-                    >
-                      編集
-                    </Link>
-                    <DeleteEventButton id={ev.id} />
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
+      <p className="text-xs text-gray-400">
+        {allEvents.length > 0
+          ? `※ 日付の数字をタップすると、その日の記録（記録した人・編集・削除）が出ます（この月は${allEvents.length}件）`
+          : "この月の記録はまだありません"}
+      </p>
     </div>
   );
 }
