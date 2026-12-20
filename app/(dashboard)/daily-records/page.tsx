@@ -4,6 +4,7 @@ import { format } from "date-fns";
 import { ja } from "date-fns/locale";
 import { unstable_cache } from "next/cache";
 import DailyRecordExport from "@/components/DailyRecordExport";
+import { visibleNotes } from "@/lib/notes";
 
 const getActiveAnimals = unstable_cache(
   () =>
@@ -194,8 +195,8 @@ export default async function DailyRecordsPage({
                   ⚠️ 怪我: {record.injury}
                 </p>
               )}
-              {record.notes && (
-                <p className="mt-1 text-sm text-gray-500">{record.notes}</p>
+              {visibleNotes(record.notes) && (
+                <p className="mt-1 text-sm text-gray-500">{visibleNotes(record.notes)}</p>
               )}
               {record.injuryPhotoUrl && (
                 <div className="mt-2 flex gap-2">

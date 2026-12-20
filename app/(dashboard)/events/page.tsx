@@ -17,6 +17,7 @@ import { unstable_cache } from "next/cache";
 import AnimalSelectorClient from "@/components/AnimalSelectorClient";
 import CalendarCell from "@/components/CalendarCell";
 import FilterTabs from "@/components/FilterTabs";
+import { visibleNotes } from "@/lib/notes";
 
 // 種別ごとの色とアイコンは、表示する側（CalendarCell）が持っている
 
@@ -196,13 +197,14 @@ export default async function EventsCalendarPage({
     if (dr.energyLevel) healthParts.push(`元気${"★".repeat(dr.energyLevel)}`);
     if (dr.appetite) healthParts.push(`食欲:${dr.appetite}`);
     if (dr.foodAmount) healthParts.push(dr.foodAmount);
-    if (healthParts.length > 0 || dr.notes) {
+    const drNotes = visibleNotes(dr.notes);
+    if (healthParts.length > 0 || drNotes) {
       drEvents.push({
         id: `dr-health-${dr.id}`,
         eventDate: dr.recordDate,
         eventType: "health",
         title: healthParts.join(" / ") || "健康記録",
-        notes: dr.notes,
+        notes: drNotes,
         animal: dr.animal,
         staffName: dr.staff.name,
         isFromDailyRecord: true,
