@@ -83,12 +83,20 @@ async function main() {
     const base = g[0]; // 一番古い記録を残す（id が変わらないので既存のリンクが生きる）
     const label = `${g[0].animal.name} ${g[0].recordDate.toISOString().slice(0, 10)} ${g[0].timeOfDay ?? "-"}`;
 
+    // 便・尿は「値」と「記入した人」を同じ記録から取る（名前だけ別の記録から来ないように）
+    const pickStool = [...g].reverse().find((r) => r.stoolCondition !== null);
+    const pickUrine = [...g].reverse().find((r) => r.urineAmount !== null);
+
     const data: Record<string, unknown> = {
       energyLevel: latest(g.map((r) => r.energyLevel)),
       appetite: latest(g.map((r) => r.appetite)),
       foodAmount: latest(g.map((r) => r.foodAmount)),
-      urineAmount: latest(g.map((r) => r.urineAmount)),
-      stoolCondition: latest(g.map((r) => r.stoolCondition)),
+      urineAmount: pickUrine?.urineAmount ?? null,
+      urineStaffId: pickUrine ? (pickUrine.urineStaffId ?? pickUrine.staffId) : null,
+      urineStaffName: pickUrine ? (pickUrine.urineStaffName ?? pickUrine.staff.name) : null,
+      stoolCondition: pickStool?.stoolCondition ?? null,
+      stoolStaffId: pickStool ? (pickStool.stoolStaffId ?? pickStool.staffId) : null,
+      stoolStaffName: pickStool ? (pickStool.stoolStaffName ?? pickStool.staff.name) : null,
       stoolPhotoUrl: latest(g.map((r) => r.stoolPhotoUrl)),
       injuryPhotoUrl: latest(g.map((r) => r.injuryPhotoUrl)),
       brushing: g.some((r) => r.brushing),
