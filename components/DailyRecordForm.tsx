@@ -44,6 +44,12 @@ export default function DailyRecordForm({
 
   const action = record ? updateDailyRecord.bind(null, record.id) : createDailyRecord;
 
+  // 編集時にすでに健康状態が入っていれば、折りたたみを開いた状態で表示する
+  const healthHasValue =
+    record?.energyLevel != null ||
+    !!record?.appetite ||
+    !!record?.foodAmount;
+
   return (
     <form action={action} encType="multipart/form-data" className="bg-white rounded-xl shadow-sm p-6 space-y-6">
       {/* 基本 */}
@@ -93,8 +99,13 @@ export default function DailyRecordForm({
         </div>
       </div>
 
-      {/* 健康状態 */}
-      <Section title="健康状態">
+      {/* 健康状態（気になることがある時だけ開く） */}
+      <Section
+        title="健康状態"
+        hint="気になることがある時だけ記入（いつも通りなら開かなくて大丈夫です）"
+        collapsible
+        defaultOpen={healthHasValue}
+      >
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">元気の良さ</label>
@@ -103,7 +114,7 @@ export default function DailyRecordForm({
               defaultValue={record?.energyLevel?.toString() ?? ""}
               className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
             >
-              <option value="">選択</option>
+              <option value="">記入しない（いつも通り）</option>
               <option value="1">⭐ とても元気がない</option>
               <option value="2">⭐⭐ 元気がない</option>
               <option value="3">⭐⭐⭐ 普通</option>
@@ -118,7 +129,7 @@ export default function DailyRecordForm({
               defaultValue={record?.appetite ?? ""}
               className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
             >
-              <option value="">選択</option>
+              <option value="">記入しない（いつも通り）</option>
               <option value="良好">良好</option>
               <option value="普通">普通</option>
               <option value="少ない">少ない</option>
@@ -233,7 +244,37 @@ export default function DailyRecordForm({
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({
+  title,
+  hint,
+  collapsible,
+  defaultOpen,
+  children,
+}: {
+  title: string;
+  hint?: string;
+  collapsible?: boolean;
+  defaultOpen?: boolean;
+  children: React.ReactNode;
+}) {
+  if (collapsible) {
+    return (
+      <details open={defaultOpen} className="group border border-gray-200 rounded-lg bg-gray-50">
+        <summary className="flex items-center justify-between gap-3 px-4 py-3 cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden">
+          <span>
+            <span className="font-medium text-gray-700">{title}</span>
+            {hint && <span className="block text-xs text-gray-500 mt-0.5">{hint}</span>}
+          </span>
+          <span className="shrink-0 text-xs text-gray-500">
+            <span className="group-open:hidden">▼ 開く</span>
+            <span className="hidden group-open:inline">▲ 閉じる</span>
+          </span>
+        </summary>
+        <div className="px-4 pt-1 pb-4">{children}</div>
+      </details>
+    );
+  }
+
   return (
     <div>
       <h3 className="font-medium text-gray-700 border-b pb-2 mb-4">{title}</h3>
