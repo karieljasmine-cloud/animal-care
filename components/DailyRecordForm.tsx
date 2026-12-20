@@ -49,14 +49,20 @@ export default function DailyRecordForm({
   const action = record ? updateDailyRecord.bind(null, record.id) : createDailyRecord;
   const [state, formAction] = useActionState<DailyRecordFormState, FormData>(action, null);
 
-  // 編集時にすでに健康状態が入っていれば、折りたたみを開いた状態で表示する
-  const healthHasValue =
-    record?.energyLevel != null ||
-    !!record?.appetite ||
-    !!record?.foodAmount;
+  // 保存できなかったとき、React はフォームを初期値に戻してしまう。
+  // サーバーが返してくれた入力内容があれば、そちらを初期値にして打ち直しを防ぐ。
+  const sent = state?.values;
+  const text = (name: string, fallback: string) => sent?.[name] ?? fallback;
+  const checked = (name: string, fallback: boolean) =>
+    sent ? sent[name] === "on" : fallback;
+
+  // 健康状態に中身があれば、折りたたみを開いた状態で表示する
+  const healthHasValue = sent
+    ? !!sent.energyLevel || !!sent.appetite || !!sent.foodAmount
+    : record?.energyLevel != null || !!record?.appetite || !!record?.foodAmount;
 
   return (
-    <form action={formAction} encType="multipart/form-data" className="bg-white rounded-xl shadow-sm p-6 space-y-6">
+    <form key={state?.attempt ?? 0} action={formAction} encType="multipart/form-data" className="bg-white rounded-xl shadow-sm p-6 space-y-6">
       {/* 保存できなかったときの案内（入力した内容はそのまま残っている） */}
       {state?.message && (
         <div
@@ -82,7 +88,7 @@ export default function DailyRecordForm({
           <select
             name="animalId"
             required
-            defaultValue={record?.animalId ?? defaultAnimalId ?? ""}
+            defaultValue={text("animalId", record?.animalId ?? defaultAnimalId ?? "")}
             className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
           >
             <option value="">選択してください</option>
@@ -100,11 +106,12 @@ export default function DailyRecordForm({
               type="date"
               name="recordDate"
               required
-              defaultValue={
+              defaultValue={text(
+                "recordDate",
                 record
                   ? format(new Date(record.recordDate), "yyyy-MM-dd")
                   : (defaultDate ?? todayJst())
-              }
+              )}
               className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
             />
           </div>
@@ -112,7 +119,7 @@ export default function DailyRecordForm({
             <label className="block text-sm font-medium text-gray-700 mb-1">時間帯</label>
             <select
               name="timeOfDay"
-              defaultValue={record?.timeOfDay ?? defaultTimeOfDay ?? "AM"}
+              defaultValue={text("timeOfDay", record?.timeOfDay ?? defaultTimeOfDay ?? "AM")}
               className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
             >
               <option value="AM">☀ 朝</option>
@@ -134,7 +141,7 @@ export default function DailyRecordForm({
             <label className="block text-sm font-medium text-gray-700 mb-1">元気の良さ</label>
             <select
               name="energyLevel"
-              defaultValue={record?.energyLevel?.toString() ?? ""}
+              defaultValue={text("energyLevel", record?.energyLevel?.toString() ?? "")}
               className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
             >
               <option value="">記入しない（いつも通り）</option>
@@ -149,7 +156,7 @@ export default function DailyRecordForm({
             <label className="block text-sm font-medium text-gray-700 mb-1">食欲</label>
             <select
               name="appetite"
-              defaultValue={record?.appetite ?? ""}
+              defaultValue={text("appetite", record?.appetite ?? "")}
               className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
             >
               <option value="">記入しない（いつも通り）</option>
@@ -164,7 +171,7 @@ export default function DailyRecordForm({
             <input
               type="text"
               name="foodAmount"
-              defaultValue={record?.foodAmount ?? ""}
+              defaultValue={text("foodAmount", record?.foodAmount ?? "")}
               placeholder="例: 完食"
               className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
             />
@@ -186,7 +193,7 @@ export default function DailyRecordForm({
               <input
                 type="checkbox"
                 name={item.name}
-                defaultChecked={item.checked ?? false}
+                defaultChecked={checked(item.name, item.checked ?? false)}
                 className="w-5 h-5 rounded border-gray-300 text-green-600 focus:ring-green-500"
               />
               <span className="text-sm text-gray-700">{item.label}</span>
@@ -201,7 +208,7 @@ export default function DailyRecordForm({
           <input
             type="checkbox"
             name="inHeat"
-            defaultChecked={record?.inHeat ?? false}
+            defaultChecked={checked("inHeat", record?.inHeat ?? false)}
             className="w-5 h-5 rounded border-gray-300 text-pink-500 focus:ring-pink-400"
           />
           <span className="text-sm text-gray-700">🌸 ヒート中</span>
@@ -215,7 +222,7 @@ export default function DailyRecordForm({
           <input
             type="text"
             name="injury"
-            defaultValue={record?.injury ?? ""}
+            defaultValue={text("injury", record?.injury ?? "")}
             placeholder="怪我や異常がある場合に記入"
             className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
           />
@@ -244,7 +251,7 @@ export default function DailyRecordForm({
         <textarea
           name="notes"
           rows={3}
-          defaultValue={record?.notes ?? ""}
+          defaultValue={text("notes", record?.notes ?? "")}
           className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
         />
       </div>

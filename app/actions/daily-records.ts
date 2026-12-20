@@ -31,7 +31,31 @@ async function savePhoto(file: File, prefix: string): Promise<string | null> {
 }
 
 /** フォームに出す案内。問題なく保存できたときは null（そのまま一覧へ移動する） */
-export type DailyRecordFormState = { message: string; conflictId?: string } | null;
+export type DailyRecordFormState = {
+  message: string;
+  conflictId?: string;
+  /** 送られてきた入力内容。React がフォームを初期値に戻すので、これで復元する */
+  values?: Record<string, string>;
+  /** 描き直しの目印。毎回変わるので、フォームが作り直されて上の値が入る */
+  attempt: number;
+} | null;
+
+/** 保存できなかったときに復元する項目 */
+const KEEP_FIELDS = [
+  "animalId", "recordDate", "timeOfDay",
+  "energyLevel", "appetite", "foodAmount",
+  "brushing", "nailTrimming", "trimming", "shampoo", "earCleaning", "inHeat",
+  "injury", "notes",
+] as const;
+
+function keptValues(formData: FormData): Record<string, string> {
+  const v: Record<string, string> = {};
+  for (const k of KEEP_FIELDS) {
+    const raw = formData.get(k);
+    if (typeof raw === "string") v[k] = raw;
+  }
+  return v;
+}
 
 /** 同じ枠がすでにある、とデータベースが弾いたときのエラーか */
 function isDuplicateError(e: unknown): boolean {
@@ -175,9 +199,17 @@ export async function updateDailyRecord(
   if (clash) {
     const [, m, d] = dateStr.split("-");
     const when = `${Number(m)}月${Number(d)}日の${timeOfDay === "PM" ? "夜" : "朝"}`;
+    // 写真だけは仕組み上そのままにできないので、選んでいた場合だけ案内する
+    const photo = formData.get("injuryPhoto");
+    const hadPhoto = photo instanceof File && photo.size > 0;
     return {
-      message: `${clash.animal.name} の ${when} には、すでに記録があります。入力した内容は消えていないので、別の日時を選び直すか、すでにある記録の方を直してください。`,
+      message:
+        `${clash.animal.name} の ${when} には、すでに記録があります。入力した内容はそのまま残っているので、` +
+        `別の日時を選び直すか、すでにある記録の方を直してください。` +
+        (hadPhoto ? "（怪我の写真だけは、もう一度選んでください）" : ""),
       conflictId: clash.id,
+      values: keptValues(formData),
+      attempt: (_prevState?.attempt ?? 0) + 1,
     };
   }
 
@@ -208,7 +240,9 @@ export async function updateDailyRecord(
     if (!isDuplicateError(e)) throw e;
     // 上で調べた後、保存するまでの間に誰かが同じ枠を作った場合
     return {
-      message: "ちょうど今、同じ日・同じ時間帯に別の記録が作られました。入力した内容は消えていないので、画面を読み込み直してから、もう一度お試しください。",
+      message: "ちょうど今、同じ日・同じ時間帯に別の記録が作られました。入力した内容はそのまま残っているので、別の日時を選び直すか、すでにある記録の方を直してください。",
+      values: keptValues(formData),
+      attempt: (_prevState?.attempt ?? 0) + 1,
     };
   }
 
