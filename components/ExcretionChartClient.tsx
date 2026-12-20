@@ -8,6 +8,8 @@ import { ja } from "date-fns/locale";
 type CellData = {
   stoolCondition: string | null;
   urineAmount: string | null;
+  stoolStaffName: string | null;
+  urineStaffName: string | null;
   recordId: string | null;
 };
 
@@ -15,6 +17,16 @@ type Props = {
   animals: { id: string; name: string }[];
   dates: Date[];
   initialData: Record<string, CellData>;
+  /** 氏名 → マスに出す短いラベル（井川智路江 →「井」） */
+  staffLabels: Record<string, string>;
+};
+
+const EMPTY_CELL: CellData = {
+  stoolCondition: null,
+  urineAmount: null,
+  stoolStaffName: null,
+  urineStaffName: null,
+  recordId: null,
 };
 
 const TIMES = ["AM", "PM"] as const;
@@ -35,7 +47,21 @@ function urineCls(v: string | null) {
   return "text-slate-700 bg-slate-100 border-slate-400";
 }
 
-export default function ExcretionChartClient({ animals, dates, initialData }: Props) {
+/** マスの右端に出す、記入した人の短いラベル（長押し／マウスを乗せるとフルネーム） */
+function StaffBadge({ name, labels }: { name: string | null; labels: Record<string, string> }) {
+  if (!name) return <span className="w-4 shrink-0" aria-hidden />;
+  const label = labels[name] ?? [...name.replace(/\s+/g, "")][0] ?? "?";
+  return (
+    <span
+      title={`記入: ${name}`}
+      className="w-4 shrink-0 text-[9px] leading-none text-gray-500 text-center cursor-help"
+    >
+      {label}
+    </span>
+  );
+}
+
+export default function ExcretionChartClient({ animals, dates, initialData, staffLabels }: Props) {
   const [data, setData] = useState<Record<string, CellData>>(initialData);
   const [pendingKeys, setPendingKeys] = useState<Set<string>>(new Set());
 
@@ -50,13 +76,16 @@ export default function ExcretionChartClient({ animals, dates, initialData }: Pr
     const baseKey = `${animalId}_${dateStr}_${timeOfDay}`;
     const pendingKey = `${baseKey}_${field}`;
 
-    const current = data[baseKey] ?? { stoolCondition: null, urineAmount: null, recordId: null };
+    const current = data[baseKey] ?? EMPTY_CELL;
 
+    // 記入者は保存が終わってからサーバーの答えで入れる（保存済みの印も兼ねる）
     setData(prev => ({
       ...prev,
       [baseKey]: {
         ...current,
-        [field === "stool" ? "stoolCondition" : "urineAmount"]: newValue,
+        ...(field === "stool"
+          ? { stoolCondition: newValue, stoolStaffName: null }
+          : { urineAmount: newValue, urineStaffName: null }),
       },
     }));
     setPendingKeys(prev => new Set([...prev, pendingKey]));
@@ -68,6 +97,8 @@ export default function ExcretionChartClient({ animals, dates, initialData }: Pr
           [baseKey]: {
             stoolCondition: result.stoolCondition,
             urineAmount: result.urineAmount,
+            stoolStaffName: result.stoolStaffName,
+            urineStaffName: result.urineStaffName,
             recordId: result.recordId,
           },
         }));
@@ -109,7 +140,7 @@ export default function ExcretionChartClient({ animals, dates, initialData }: Pr
               TIMES.map((t) => (
                 <th
                   key={`${d.toISOString()}_${t}`}
-                  className={`px-1 py-1 text-center text-xs font-medium border-b border-r min-w-[82px] ${
+                  className={`px-1 py-1 text-center text-xs font-medium border-b border-r min-w-[100px] ${
                     t === "AM" ? "text-orange-400 bg-orange-50" : "text-indigo-400 bg-indigo-50"
                   }`}
                 >
@@ -129,12 +160,12 @@ export default function ExcretionChartClient({ animals, dates, initialData }: Pr
                 TIMES.map((t) => {
                   const dateStr = format(d, "yyyy-MM-dd");
                   const key = `${animal.id}_${dateStr}_${t}`;
-                  const cell = data[key] ?? { stoolCondition: null, urineAmount: null, recordId: null };
+                  const cell = data[key] ?? EMPTY_CELL;
                   const stoolPending = pendingKeys.has(`${key}_stool`);
                   const urinePending = pendingKeys.has(`${key}_urine`);
                   return (
                     <td key={`${d.toISOString()}_${t}`} className="px-1 py-1.5 border-b border-r">
-                      <div className="flex flex-col gap-1 w-[78px]">
+                      <div className="flex flex-col gap-1 w-[96px]">
                         <div className="flex items-center gap-0.5">
                           <span className="text-[9px] text-gray-400 w-3 shrink-0">便</span>
                           <select
@@ -150,6 +181,7 @@ export default function ExcretionChartClient({ animals, dates, initialData }: Pr
                             <option value="血便">🩸 血便</option>
                             <option value="なし">－ なし</option>
                           </select>
+                          <StaffBadge name={cell.stoolStaffName} labels={staffLabels} />
                         </div>
                         <div className="flex items-center gap-0.5">
                           <span className="text-[9px] text-gray-400 w-3 shrink-0">尿</span>
@@ -165,6 +197,7 @@ export default function ExcretionChartClient({ animals, dates, initialData }: Pr
                             <option value="血尿">🩸 血尿</option>
                             <option value="なし">－ なし</option>
                           </select>
+                          <StaffBadge name={cell.urineStaffName} labels={staffLabels} />
                         </div>
                       </div>
                     </td>

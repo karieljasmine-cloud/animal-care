@@ -68,6 +68,13 @@ model DailyRecord {
   urineAmount    String?
   stoolCondition String?
   stoolPhotoUrl  String?
+  // 便・尿を実際に記入した人（排泄チェック表から入れた人がわかるように）。
+  // staffId は「この記録を作った人」なので、表から値だけ入れた人とは別人になりうる。
+  // AuditLog と同じく User へのリレーションは張らず、名前も一緒に控える。
+  stoolStaffId   String?
+  stoolStaffName String?
+  urineStaffId   String?
+  urineStaffName String?
   brushing       Boolean  @default(false)
   nailTrimming   Boolean  @default(false)
   trimming       Boolean  @default(false)

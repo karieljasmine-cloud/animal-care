@@ -4,6 +4,8 @@ import { format, subDays, startOfDay } from "date-fns";
 import { ja } from "date-fns/locale";
 import ExcretionChartClient from "@/components/ExcretionChartClient";
 import { unstable_cache } from "next/cache";
+import { auth } from "@/lib/auth";
+import { buildStaffLabels } from "@/lib/staff-label";
 
 const DAYS = 7;
 
@@ -21,12 +23,23 @@ function getChartData(fromDateStr: string, species: string) {
           where: { recordDate: { gte: from } },
           // 同じ枠に記録が複数あるとき、どれを採用するかを固定するため古い順に並べる
           orderBy: { createdAt: "asc" },
-          select: { id: true, animalId: true, recordDate: true, stoolCondition: true, urineAmount: true, timeOfDay: true },
+          select: {
+            id: true,
+            animalId: true,
+            recordDate: true,
+            stoolCondition: true,
+            urineAmount: true,
+            timeOfDay: true,
+            // 便・尿を入れた人。古い記録には入っていないので、その記録を作った人で代用する
+            stoolStaffName: true,
+            urineStaffName: true,
+            staff: { select: { name: true } },
+          },
         }),
       ]);
       return { animals, records };
     },
-    ["excretion-chart", fromDateStr, species || "all"],
+    ["excretion-chart-v2", fromDateStr, species || "all"],
     { revalidate: 30, tags: ["daily-records", "animals"] }
   )();
 }
@@ -53,7 +66,16 @@ export default async function StoolChartPage({
 
   const { animals, records } = await getChartData(format(from, "yyyy-MM-dd"), species);
 
-  const initialData: Record<string, { stoolCondition: string | null; urineAmount: string | null; recordId: string | null }> = {};
+  const initialData: Record<
+    string,
+    {
+      stoolCondition: string | null;
+      urineAmount: string | null;
+      stoolStaffName: string | null;
+      urineStaffName: string | null;
+      recordId: string | null;
+    }
+  > = {};
   for (const r of records) {
     const tod = r.timeOfDay ?? "AM";
     const key = `${r.animalId}_${format(new Date(r.recordDate), "yyyy-MM-dd")}_${tod}`;
@@ -62,12 +84,28 @@ export default async function StoolChartPage({
     // 空（未記録）で上書きしないので、「入力したのに空欄に見える」ことがなくなる。
     // 値が入っているもの同士なら、古い順に見ているので新しい方が残る。
     const hasValue = r.stoolCondition !== null || r.urineAmount !== null;
+    // 記入者は、採用した値と同じ記録のものを使う（名前だけ別の記録から来ないように）
     initialData[key] = {
       stoolCondition: r.stoolCondition ?? prev?.stoolCondition ?? null,
+      stoolStaffName:
+        r.stoolCondition !== null
+          ? (r.stoolStaffName ?? r.staff.name)
+          : (prev?.stoolStaffName ?? null),
       urineAmount: r.urineAmount ?? prev?.urineAmount ?? null,
+      urineStaffName:
+        r.urineAmount !== null
+          ? (r.urineStaffName ?? r.staff.name)
+          : (prev?.urineStaffName ?? null),
       recordId: hasValue ? r.id : (prev?.recordId ?? r.id),
     };
   }
+
+  // マスに出す短いラベル（井川智路江 →「井」）。
+  // 今ログインしている人の分も入れておき、入力した直後から凡例に名前が出るようにする。
+  const session = await auth();
+  const shownNames = Object.values(initialData).flatMap((c) => [c.stoolStaffName, c.urineStaffName]);
+  const staffLabels = buildStaffLabels([...shownNames, session?.user?.name]);
+  const legend = Object.entries(staffLabels).sort((a, b) => a[1].localeCompare(b[1], "ja"));
 
   const startLabel = format(dates[0], "M/d(E)", { locale: ja });
   const endLabel = format(dates[DAYS - 1], "M/d(E)", { locale: ja });
@@ -144,10 +182,25 @@ export default async function StoolChartPage({
         <span><span className="text-slate-500 font-bold">－</span> 出なかった</span>
       </div>
 
+      {legend.length > 0 && (
+        <div className="mb-3 bg-gray-50 rounded-lg p-3 text-xs text-gray-600 flex flex-wrap gap-x-4 gap-y-1 items-center">
+          <span className="font-medium text-gray-500">記入した人：</span>
+          {legend.map(([name, label]) => (
+            <span key={name}>
+              <span className="inline-block px-1 rounded bg-white border border-gray-300 font-bold text-gray-600">
+                {label}
+              </span>{" "}
+              {name}
+            </span>
+          ))}
+        </div>
+      )}
+
       <ExcretionChartClient
         animals={animals}
         dates={dates}
         initialData={initialData}
+        staffLabels={staffLabels}
       />
 
       <p className="mt-3 text-xs text-gray-400">

@@ -173,11 +173,26 @@ export async function quickUpdateExcretion(
   timeOfDay: string,
   field: "stool" | "urine",
   newValue: string | null
-): Promise<{ stoolCondition: string | null; urineAmount: string | null; recordId: string }> {
+): Promise<{
+  stoolCondition: string | null;
+  urineAmount: string | null;
+  stoolStaffName: string | null;
+  urineStaffName: string | null;
+  recordId: string;
+}> {
   const session = await auth();
   if (!session?.user) throw new Error("Unauthorized");
 
   const recordDate = new Date(dateStr);
+
+  // 誰が入れたかを便・尿それぞれに控える（値を消すときは記入者も消す）
+  const me = session.user as { id?: string; name?: string | null };
+  const staffId = newValue === null ? null : (me.id ?? null);
+  const staffName = newValue === null ? null : (me.name ?? null);
+  const staffData =
+    field === "stool"
+      ? { stoolStaffId: staffId, stoolStaffName: staffName }
+      : { urineStaffId: staffId, urineStaffName: staffName };
 
   // 同じ枠に記録が複数ある場合（過去に作られてしまった重複）、便・尿が入っている記録を
   // 優先して書き換える。並び順を指定しないと毎回別の記録を書き換えてしまい、
@@ -185,9 +200,23 @@ export async function quickUpdateExcretion(
   const candidates = await prisma.dailyRecord.findMany({
     where: { animalId, recordDate, timeOfDay },
     orderBy: { createdAt: "asc" },
-    select: { id: true, stoolCondition: true, urineAmount: true },
+    select: {
+      id: true,
+      stoolCondition: true,
+      urineAmount: true,
+      stoolStaffName: true,
+      urineStaffName: true,
+      staff: { select: { name: true } },
+    },
   });
-  type Row = { id: string; stoolCondition: string | null; urineAmount: string | null };
+  type Row = {
+    id: string;
+    stoolCondition: string | null;
+    urineAmount: string | null;
+    stoolStaffName: string | null;
+    urineStaffName: string | null;
+    staff: { name: string };
+  };
   const valueOf = (r: Row) => (field === "stool" ? r.stoolCondition : r.urineAmount);
 
   // 表は「新しい方の、値が入っている記録」を表示するので、書き換え先も同じ記録を選ぶ。
@@ -201,16 +230,17 @@ export async function quickUpdateExcretion(
   if (existing) {
     // 「未記録」に戻すときは、同じ枠の記録すべてから消さないと古い値が残って見えてしまう
     const clearAll = newValue === null && candidates.length > 1;
+    const valueData = field === "stool" ? { stoolCondition: newValue } : { urineAmount: newValue };
 
     if (clearAll) {
       await prisma.dailyRecord.updateMany({
         where: { animalId, recordDate, timeOfDay },
-        data: field === "stool" ? { stoolCondition: null } : { urineAmount: null },
+        data: { ...valueData, ...staffData },
       });
     } else {
       await prisma.dailyRecord.update({
         where: { id: existing.id },
-        data: field === "stool" ? { stoolCondition: newValue } : { urineAmount: newValue },
+        data: { ...valueData, ...staffData },
       });
     }
 
@@ -218,17 +248,23 @@ export async function quickUpdateExcretion(
     const apply = (r: Row): Row => {
       if (!clearAll && r.id !== existing.id) return r;
       const v = clearAll ? null : newValue;
-      return field === "stool" ? { ...r, stoolCondition: v } : { ...r, urineAmount: v };
+      const who = v === null ? null : staffName;
+      return field === "stool"
+        ? { ...r, stoolCondition: v, stoolStaffName: who }
+        : { ...r, urineAmount: v, urineStaffName: who };
     };
     const after = candidates.map(apply).reverse();
-    const latest = (key: "stoolCondition" | "urineAmount") =>
-      after.find((r) => r[key] !== null)?.[key] ?? null;
+    const pickedStool = after.find((r) => r.stoolCondition !== null);
+    const pickedUrine = after.find((r) => r.urineAmount !== null);
 
     // 他のスタッフの画面と再読み込み後にも反映させるため、キャッシュを即時破棄する
     updateTag("daily-records");
     return {
-      stoolCondition: latest("stoolCondition"),
-      urineAmount: latest("urineAmount"),
+      stoolCondition: pickedStool?.stoolCondition ?? null,
+      urineAmount: pickedUrine?.urineAmount ?? null,
+      // 便・尿の記入者。古い記録には入っていないので、その記録を作った人で代用する
+      stoolStaffName: pickedStool ? (pickedStool.stoolStaffName ?? pickedStool.staff.name) : null,
+      urineStaffName: pickedUrine ? (pickedUrine.urineStaffName ?? pickedUrine.staff.name) : null,
       recordId: existing.id,
     };
   } else if (newValue !== null) {
@@ -237,9 +273,10 @@ export async function quickUpdateExcretion(
         animalId,
         recordDate,
         timeOfDay,
-        staffId: (session.user as { id?: string }).id!,
+        staffId: me.id!,
         stoolCondition: field === "stool" ? newValue : null,
         urineAmount: field === "urine" ? newValue : null,
+        ...staffData,
         brushing: false,
         nailTrimming: false,
         trimming: false,
@@ -247,11 +284,29 @@ export async function quickUpdateExcretion(
         earCleaning: false,
         inHeat: false,
       },
-      select: { id: true, stoolCondition: true, urineAmount: true },
+      select: {
+        id: true,
+        stoolCondition: true,
+        urineAmount: true,
+        stoolStaffName: true,
+        urineStaffName: true,
+      },
     });
     updateTag("daily-records");
-    return { stoolCondition: created.stoolCondition, urineAmount: created.urineAmount, recordId: created.id };
+    return {
+      stoolCondition: created.stoolCondition,
+      urineAmount: created.urineAmount,
+      stoolStaffName: created.stoolStaffName,
+      urineStaffName: created.urineStaffName,
+      recordId: created.id,
+    };
   } else {
-    return { stoolCondition: null, urineAmount: null, recordId: "" };
+    return {
+      stoolCondition: null,
+      urineAmount: null,
+      stoolStaffName: null,
+      urineStaffName: null,
+      recordId: "",
+    };
   }
 }
