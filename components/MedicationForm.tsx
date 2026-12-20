@@ -4,6 +4,7 @@ import { useState } from "react";
 import { createMedication, updateMedication } from "@/app/actions/medications";
 import SubmitButton from "@/components/SubmitButton";
 import { format } from "date-fns";
+import { todayJst } from "@/lib/date";
 
 const SPECIES_ORDER = ["犬", "猫", "うさぎ", "その他"];
 const SPECIES_ICON: Record<string, string> = { 犬: "🐕", 猫: "🐈", うさぎ: "🐇", その他: "🐾" };
@@ -146,7 +147,7 @@ export default function MedicationForm({
             type="date"
             name="startDate"
             required
-            defaultValue={fmtDate(medication?.startDate) || new Date().toISOString().split("T")[0]}
+            defaultValue={fmtDate(medication?.startDate) || todayJst()}
             className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
           />
         </div>

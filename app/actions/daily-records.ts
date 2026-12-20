@@ -2,7 +2,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
-import { revalidatePath, revalidateTag } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { v2 as cloudinary } from "cloudinary";
 
@@ -60,7 +60,7 @@ export async function createDailyRecord(formData: FormData) {
     },
   });
 
-  revalidateTag("daily-records", {});
+  updateTag("daily-records");
   revalidatePath("/daily-records");
   revalidatePath(`/animals/${animalId}`);
   redirect(`/daily-records?animalId=${animalId}`);
@@ -96,7 +96,7 @@ export async function updateDailyRecord(id: string, formData: FormData) {
     },
   });
 
-  revalidateTag("daily-records", {});
+  updateTag("daily-records");
   revalidatePath("/daily-records");
   redirect(`/daily-records?animalId=${existing.animalId}`);
 }
@@ -120,7 +120,7 @@ export async function clearDailyRecordEvent(
     data: dataMap[eventType],
   });
 
-  revalidateTag("daily-records", {});
+  updateTag("daily-records");
   revalidatePath("/events");
   revalidatePath("/daily-records");
 }
@@ -147,6 +147,8 @@ export async function quickUpdateExcretion(
       data: field === "stool" ? { stoolCondition: newValue } : { urineAmount: newValue },
       select: { id: true, stoolCondition: true, urineAmount: true },
     });
+    // 他のスタッフの画面と再読み込み後にも反映させるため、キャッシュを即時破棄する
+    updateTag("daily-records");
     return { stoolCondition: updated.stoolCondition, urineAmount: updated.urineAmount, recordId: updated.id };
   } else if (newValue !== null) {
     const created = await prisma.dailyRecord.create({
@@ -166,6 +168,7 @@ export async function quickUpdateExcretion(
       },
       select: { id: true, stoolCondition: true, urineAmount: true },
     });
+    updateTag("daily-records");
     return { stoolCondition: created.stoolCondition, urineAmount: created.urineAmount, recordId: created.id };
   } else {
     return { stoolCondition: null, urineAmount: null, recordId: "" };

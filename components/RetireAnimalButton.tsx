@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { deactivateAnimal } from "@/app/actions/animals";
+import { todayJst } from "@/lib/date";
 
 export default function RetireAnimalButton({ id, name }: { id: string; name: string }) {
   const [open, setOpen] = useState(false);
@@ -53,7 +54,7 @@ export default function RetireAnimalButton({ id, name }: { id: string; name: str
                 <input
                   type="date"
                   name="date"
-                  defaultValue={new Date().toISOString().split("T")[0]}
+                  defaultValue={todayJst()}
                   required
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400"
                 />

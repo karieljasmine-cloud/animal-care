@@ -3,6 +3,7 @@
 import { createDailyRecord, updateDailyRecord } from "@/app/actions/daily-records";
 import SubmitButton from "@/components/SubmitButton";
 import { format } from "date-fns";
+import { todayJst } from "@/lib/date";
 import { useState } from "react";
 
 type Animal = { id: string; name: string; species: string };
@@ -73,7 +74,7 @@ export default function DailyRecordForm({
               defaultValue={
                 record
                   ? format(new Date(record.recordDate), "yyyy-MM-dd")
-                  : (defaultDate ?? new Date().toISOString().split("T")[0])
+                  : (defaultDate ?? todayJst())
               }
               className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
             />

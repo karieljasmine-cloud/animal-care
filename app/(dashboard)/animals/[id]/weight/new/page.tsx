@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
+import { todayJst } from "@/lib/date";
 import SubmitButton from "@/components/SubmitButton";
 
 export default async function NewWeightPage(props: { params: Promise<{ id: string }> }) {
@@ -43,7 +44,7 @@ export default async function NewWeightPage(props: { params: Promise<{ id: strin
             type="date"
             name="recordedAt"
             required
-            defaultValue={new Date().toISOString().split("T")[0]}
+            defaultValue={todayJst()}
             className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
           />
         </div>
