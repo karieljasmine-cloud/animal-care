@@ -38,27 +38,69 @@ export async function createDailyRecord(formData: FormData) {
   const injuryPhotoUrl = await savePhoto(injuryFile, "injury");
 
   const animalId = formData.get("animalId") as string;
+  const recordDate = new Date(formData.get("recordDate") as string);
+  const timeOfDay = (formData.get("timeOfDay") as string) || null;
 
-  await prisma.dailyRecord.create({
-    data: {
-      animalId,
-      recordDate: new Date(formData.get("recordDate") as string),
-      timeOfDay: (formData.get("timeOfDay") as string) || null,
-      staffId: session.user.id!,
-      energyLevel: formData.get("energyLevel") ? parseInt(formData.get("energyLevel") as string) : null,
-      appetite: (formData.get("appetite") as string) || null,
-      foodAmount: (formData.get("foodAmount") as string) || null,
-      brushing: formData.get("brushing") === "on",
-      nailTrimming: formData.get("nailTrimming") === "on",
-      trimming: formData.get("trimming") === "on",
-      shampoo: formData.get("shampoo") === "on",
-      earCleaning: formData.get("earCleaning") === "on",
-      inHeat: formData.get("inHeat") === "on",
-      injury: (formData.get("injury") as string) || null,
-      injuryPhotoUrl,
-      notes: (formData.get("notes") as string) || null,
-    },
+  const energyLevel = formData.get("energyLevel")
+    ? parseInt(formData.get("energyLevel") as string)
+    : null;
+  const appetite = (formData.get("appetite") as string) || null;
+  const foodAmount = (formData.get("foodAmount") as string) || null;
+  const injury = (formData.get("injury") as string) || null;
+  const notes = (formData.get("notes") as string) || null;
+  const care = {
+    brushing: formData.get("brushing") === "on",
+    nailTrimming: formData.get("nailTrimming") === "on",
+    trimming: formData.get("trimming") === "on",
+    shampoo: formData.get("shampoo") === "on",
+    earCleaning: formData.get("earCleaning") === "on",
+  };
+  const inHeat = formData.get("inHeat") === "on";
+
+  // 同じ個体・同じ記録日・同じ時間帯の記録がすでにあれば、新しく作らずそこに書き足す。
+  // 排泄チェック表から作られた記録（便・尿だけ）と、このフォームからの記録が
+  // 二重になるのを防ぐため。空欄の項目は既存の値を消さない（チェックは足し算）。
+  const existing = await prisma.dailyRecord.findFirst({
+    where: { animalId, recordDate, timeOfDay },
+    orderBy: { createdAt: "asc" },
   });
+
+  if (existing) {
+    await prisma.dailyRecord.update({
+      where: { id: existing.id },
+      data: {
+        energyLevel: energyLevel ?? existing.energyLevel,
+        appetite: appetite ?? existing.appetite,
+        foodAmount: foodAmount ?? existing.foodAmount,
+        brushing: care.brushing || existing.brushing,
+        nailTrimming: care.nailTrimming || existing.nailTrimming,
+        trimming: care.trimming || existing.trimming,
+        shampoo: care.shampoo || existing.shampoo,
+        earCleaning: care.earCleaning || existing.earCleaning,
+        inHeat: inHeat || existing.inHeat,
+        injury: injury ?? existing.injury,
+        injuryPhotoUrl: injuryPhotoUrl ?? existing.injuryPhotoUrl,
+        notes: notes ?? existing.notes,
+      },
+    });
+  } else {
+    await prisma.dailyRecord.create({
+      data: {
+        animalId,
+        recordDate,
+        timeOfDay,
+        staffId: session.user.id!,
+        energyLevel,
+        appetite,
+        foodAmount,
+        ...care,
+        inHeat,
+        injury,
+        injuryPhotoUrl,
+        notes,
+      },
+    });
+  }
 
   updateTag("daily-records");
   revalidatePath("/daily-records");
@@ -137,19 +179,58 @@ export async function quickUpdateExcretion(
 
   const recordDate = new Date(dateStr);
 
-  const existing = await prisma.dailyRecord.findFirst({
+  // 同じ枠に記録が複数ある場合（過去に作られてしまった重複）、便・尿が入っている記録を
+  // 優先して書き換える。並び順を指定しないと毎回別の記録を書き換えてしまい、
+  // 表の表示が入れ替わる原因になる。
+  const candidates = await prisma.dailyRecord.findMany({
     where: { animalId, recordDate, timeOfDay },
+    orderBy: { createdAt: "asc" },
+    select: { id: true, stoolCondition: true, urineAmount: true },
   });
+  type Row = { id: string; stoolCondition: string | null; urineAmount: string | null };
+  const valueOf = (r: Row) => (field === "stool" ? r.stoolCondition : r.urineAmount);
+
+  // 表は「新しい方の、値が入っている記録」を表示するので、書き換え先も同じ記録を選ぶ。
+  // そうしないと、表示されているのとは別の記録を書き換えてしまい「変えたのに戻る」が起きる。
+  const existing =
+    [...candidates].reverse().find((r) => valueOf(r) !== null) ??
+    candidates.find((r) => r.stoolCondition !== null || r.urineAmount !== null) ??
+    candidates[0] ??
+    null;
 
   if (existing) {
-    const updated = await prisma.dailyRecord.update({
-      where: { id: existing.id },
-      data: field === "stool" ? { stoolCondition: newValue } : { urineAmount: newValue },
-      select: { id: true, stoolCondition: true, urineAmount: true },
-    });
+    // 「未記録」に戻すときは、同じ枠の記録すべてから消さないと古い値が残って見えてしまう
+    const clearAll = newValue === null && candidates.length > 1;
+
+    if (clearAll) {
+      await prisma.dailyRecord.updateMany({
+        where: { animalId, recordDate, timeOfDay },
+        data: field === "stool" ? { stoolCondition: null } : { urineAmount: null },
+      });
+    } else {
+      await prisma.dailyRecord.update({
+        where: { id: existing.id },
+        data: field === "stool" ? { stoolCondition: newValue } : { urineAmount: newValue },
+      });
+    }
+
+    // 表と同じ合体ルール（新しい方の、入っている値を採用）で、この枠の最終的な値を返す
+    const apply = (r: Row): Row => {
+      if (!clearAll && r.id !== existing.id) return r;
+      const v = clearAll ? null : newValue;
+      return field === "stool" ? { ...r, stoolCondition: v } : { ...r, urineAmount: v };
+    };
+    const after = candidates.map(apply).reverse();
+    const latest = (key: "stoolCondition" | "urineAmount") =>
+      after.find((r) => r[key] !== null)?.[key] ?? null;
+
     // 他のスタッフの画面と再読み込み後にも反映させるため、キャッシュを即時破棄する
     updateTag("daily-records");
-    return { stoolCondition: updated.stoolCondition, urineAmount: updated.urineAmount, recordId: updated.id };
+    return {
+      stoolCondition: latest("stoolCondition"),
+      urineAmount: latest("urineAmount"),
+      recordId: existing.id,
+    };
   } else if (newValue !== null) {
     const created = await prisma.dailyRecord.create({
       data: {

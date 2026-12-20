@@ -19,6 +19,8 @@ function getChartData(fromDateStr: string, species: string) {
         }),
         prisma.dailyRecord.findMany({
           where: { recordDate: { gte: from } },
+          // 同じ枠に記録が複数あるとき、どれを採用するかを固定するため古い順に並べる
+          orderBy: { createdAt: "asc" },
           select: { id: true, animalId: true, recordDate: true, stoolCondition: true, urineAmount: true, timeOfDay: true },
         }),
       ]);
@@ -55,10 +57,15 @@ export default async function StoolChartPage({
   for (const r of records) {
     const tod = r.timeOfDay ?? "AM";
     const key = `${r.animalId}_${format(new Date(r.recordDate), "yyyy-MM-dd")}_${tod}`;
+    const prev = initialData[key];
+    // 同じ枠に記録が複数ある場合は中身を合体させる。
+    // 空（未記録）で上書きしないので、「入力したのに空欄に見える」ことがなくなる。
+    // 値が入っているもの同士なら、古い順に見ているので新しい方が残る。
+    const hasValue = r.stoolCondition !== null || r.urineAmount !== null;
     initialData[key] = {
-      stoolCondition: r.stoolCondition,
-      urineAmount: r.urineAmount,
-      recordId: r.id,
+      stoolCondition: r.stoolCondition ?? prev?.stoolCondition ?? null,
+      urineAmount: r.urineAmount ?? prev?.urineAmount ?? null,
+      recordId: hasValue ? r.id : (prev?.recordId ?? r.id),
     };
   }
 
