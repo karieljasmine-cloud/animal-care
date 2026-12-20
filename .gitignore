@@ -47,3 +47,6 @@ prisma/dev.db-journal
 next-env.d.ts
 
 /app/generated/prisma
+
+# DBのバックアップ（個体の記録が入るのでGitHubには上げない）
+/backups
