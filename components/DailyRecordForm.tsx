@@ -1,10 +1,14 @@
 "use client";
 
-import { createDailyRecord, updateDailyRecord } from "@/app/actions/daily-records";
+import {
+  createDailyRecord,
+  updateDailyRecord,
+  type DailyRecordFormState,
+} from "@/app/actions/daily-records";
 import SubmitButton from "@/components/SubmitButton";
 import { format } from "date-fns";
 import { todayJst } from "@/lib/date";
-import { useState } from "react";
+import { useActionState, useState } from "react";
 
 type Animal = { id: string; name: string; species: string };
 
@@ -43,6 +47,7 @@ export default function DailyRecordForm({
   const [injuryPreview, setInjuryPreview] = useState<string | null>(record?.injuryPhotoUrl ?? null);
 
   const action = record ? updateDailyRecord.bind(null, record.id) : createDailyRecord;
+  const [state, formAction] = useActionState<DailyRecordFormState, FormData>(action, null);
 
   // 編集時にすでに健康状態が入っていれば、折りたたみを開いた状態で表示する
   const healthHasValue =
@@ -51,7 +56,25 @@ export default function DailyRecordForm({
     !!record?.foodAmount;
 
   return (
-    <form action={action} encType="multipart/form-data" className="bg-white rounded-xl shadow-sm p-6 space-y-6">
+    <form action={formAction} encType="multipart/form-data" className="bg-white rounded-xl shadow-sm p-6 space-y-6">
+      {/* 保存できなかったときの案内（入力した内容はそのまま残っている） */}
+      {state?.message && (
+        <div
+          aria-live="polite"
+          className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+        >
+          <p>⚠ {state.message}</p>
+          {state.conflictId && (
+            <a
+              href={`/daily-records/${state.conflictId}/edit`}
+              className="mt-2 inline-block font-medium text-amber-900 underline hover:no-underline"
+            >
+              すでにある記録を開く →
+            </a>
+          )}
+        </div>
+      )}
+
       {/* 基本 */}
       <div className="grid grid-cols-1 gap-4">
         <div>

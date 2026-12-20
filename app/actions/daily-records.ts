@@ -30,7 +30,34 @@ async function savePhoto(file: File, prefix: string): Promise<string | null> {
   });
 }
 
-export async function createDailyRecord(formData: FormData) {
+/** フォームに出す案内。問題なく保存できたときは null（そのまま一覧へ移動する） */
+export type DailyRecordFormState = { message: string; conflictId?: string } | null;
+
+/** 同じ枠がすでにある、とデータベースが弾いたときのエラーか */
+function isDuplicateError(e: unknown): boolean {
+  return typeof e === "object" && e !== null && (e as { code?: string }).code === "P2002";
+}
+
+/** 書き足しの対象になる項目（空欄は既存の値を消さない／チェックは足し算） */
+type Mergeable = {
+  energyLevel: number | null;
+  appetite: string | null;
+  foodAmount: string | null;
+  brushing: boolean;
+  nailTrimming: boolean;
+  trimming: boolean;
+  shampoo: boolean;
+  earCleaning: boolean;
+  inHeat: boolean;
+  injury: string | null;
+  injuryPhotoUrl: string | null;
+  notes: string | null;
+};
+
+export async function createDailyRecord(
+  _prevState: DailyRecordFormState,
+  formData: FormData
+): Promise<DailyRecordFormState> {
   const session = await auth();
   if (!session?.user) throw new Error("Unauthorized");
 
@@ -60,6 +87,21 @@ export async function createDailyRecord(formData: FormData) {
   // 同じ個体・同じ記録日・同じ時間帯の記録がすでにあれば、新しく作らずそこに書き足す。
   // 排泄チェック表から作られた記録（便・尿だけ）と、このフォームからの記録が
   // 二重になるのを防ぐため。空欄の項目は既存の値を消さない（チェックは足し算）。
+  const mergeInto = (r: Mergeable) => ({
+    energyLevel: energyLevel ?? r.energyLevel,
+    appetite: appetite ?? r.appetite,
+    foodAmount: foodAmount ?? r.foodAmount,
+    brushing: care.brushing || r.brushing,
+    nailTrimming: care.nailTrimming || r.nailTrimming,
+    trimming: care.trimming || r.trimming,
+    shampoo: care.shampoo || r.shampoo,
+    earCleaning: care.earCleaning || r.earCleaning,
+    inHeat: inHeat || r.inHeat,
+    injury: injury ?? r.injury,
+    injuryPhotoUrl: injuryPhotoUrl ?? r.injuryPhotoUrl,
+    notes: notes ?? r.notes,
+  });
+
   const existing = await prisma.dailyRecord.findFirst({
     where: { animalId, recordDate, timeOfDay },
     orderBy: { createdAt: "asc" },
@@ -68,38 +110,37 @@ export async function createDailyRecord(formData: FormData) {
   if (existing) {
     await prisma.dailyRecord.update({
       where: { id: existing.id },
-      data: {
-        energyLevel: energyLevel ?? existing.energyLevel,
-        appetite: appetite ?? existing.appetite,
-        foodAmount: foodAmount ?? existing.foodAmount,
-        brushing: care.brushing || existing.brushing,
-        nailTrimming: care.nailTrimming || existing.nailTrimming,
-        trimming: care.trimming || existing.trimming,
-        shampoo: care.shampoo || existing.shampoo,
-        earCleaning: care.earCleaning || existing.earCleaning,
-        inHeat: inHeat || existing.inHeat,
-        injury: injury ?? existing.injury,
-        injuryPhotoUrl: injuryPhotoUrl ?? existing.injuryPhotoUrl,
-        notes: notes ?? existing.notes,
-      },
+      data: mergeInto(existing),
     });
   } else {
-    await prisma.dailyRecord.create({
-      data: {
-        animalId,
-        recordDate,
-        timeOfDay,
-        staffId: session.user.id!,
-        energyLevel,
-        appetite,
-        foodAmount,
-        ...care,
-        inHeat,
-        injury,
-        injuryPhotoUrl,
-        notes,
-      },
-    });
+    try {
+      await prisma.dailyRecord.create({
+        data: {
+          animalId,
+          recordDate,
+          timeOfDay,
+          staffId: session.user.id!,
+          energyLevel,
+          appetite,
+          foodAmount,
+          ...care,
+          inHeat,
+          injury,
+          injuryPhotoUrl,
+          notes,
+        },
+      });
+    } catch (e) {
+      if (!isDuplicateError(e)) throw e;
+      // ほとんど同時に別の人が同じ枠を作った場合。できた記録に書き足して、
+      // スタッフにはエラーを見せずに普通に保存できたことにする。
+      const made = await prisma.dailyRecord.findFirst({
+        where: { animalId, recordDate, timeOfDay },
+        orderBy: { createdAt: "asc" },
+      });
+      if (!made) throw e;
+      await prisma.dailyRecord.update({ where: { id: made.id }, data: mergeInto(made) });
+    }
   }
 
   updateTag("daily-records");
@@ -108,22 +149,46 @@ export async function createDailyRecord(formData: FormData) {
   redirect(`/daily-records?animalId=${animalId}`);
 }
 
-export async function updateDailyRecord(id: string, formData: FormData) {
+export async function updateDailyRecord(
+  id: string,
+  _prevState: DailyRecordFormState,
+  formData: FormData
+): Promise<DailyRecordFormState> {
   const session = await auth();
   if (!session?.user) throw new Error("Unauthorized");
 
   const existing = await prisma.dailyRecord.findUnique({ where: { id } });
   if (!existing) throw new Error("Record not found");
 
+  const dateStr = formData.get("recordDate") as string;
+  const recordDate = new Date(dateStr);
+  const timeOfDay = (formData.get("timeOfDay") as string) || null;
+  // 個体も直せるようにする（記録する子を間違えたときに後から直せなかった）
+  const animalId = (formData.get("animalId") as string) || existing.animalId;
+
+  // 移した先にすでに記録があるなら、重複を作らずに知らせる。
+  // 入力内容はフォームに残るので、そのまま別の日時を選び直せる。
+  const clash = await prisma.dailyRecord.findFirst({
+    where: { animalId, recordDate, timeOfDay, id: { not: id } },
+    select: { id: true, animal: { select: { name: true } } },
+  });
+  if (clash) {
+    const [, m, d] = dateStr.split("-");
+    const when = `${Number(m)}月${Number(d)}日の${timeOfDay === "PM" ? "夜" : "朝"}`;
+    return {
+      message: `${clash.animal.name} の ${when} には、すでに記録があります。入力した内容は消えていないので、別の日時を選び直すか、すでにある記録の方を直してください。`,
+      conflictId: clash.id,
+    };
+  }
+
   const injuryFile = formData.get("injuryPhoto") as File;
   const injuryPhotoUrl = (await savePhoto(injuryFile, "injury")) ?? existing.injuryPhotoUrl;
 
-  await prisma.dailyRecord.update({
-    where: { id },
-    data: {
-      recordDate: new Date(formData.get("recordDate") as string),
-      timeOfDay: (formData.get("timeOfDay") as string) || null,
-      energyLevel: formData.get("energyLevel") ? parseInt(formData.get("energyLevel") as string) : null,
+  const data = {
+    animalId,
+    recordDate,
+    timeOfDay,
+    energyLevel: formData.get("energyLevel") ? parseInt(formData.get("energyLevel") as string) : null,
       appetite: (formData.get("appetite") as string) || null,
       foodAmount: (formData.get("foodAmount") as string) || null,
       brushing: formData.get("brushing") === "on",
@@ -133,14 +198,23 @@ export async function updateDailyRecord(id: string, formData: FormData) {
       earCleaning: formData.get("earCleaning") === "on",
       inHeat: formData.get("inHeat") === "on",
       injury: (formData.get("injury") as string) || null,
-      injuryPhotoUrl,
-      notes: (formData.get("notes") as string) || null,
-    },
-  });
+    injuryPhotoUrl,
+    notes: (formData.get("notes") as string) || null,
+  };
+
+  try {
+    await prisma.dailyRecord.update({ where: { id }, data });
+  } catch (e) {
+    if (!isDuplicateError(e)) throw e;
+    // 上で調べた後、保存するまでの間に誰かが同じ枠を作った場合
+    return {
+      message: "ちょうど今、同じ日・同じ時間帯に別の記録が作られました。入力した内容は消えていないので、画面を読み込み直してから、もう一度お試しください。",
+    };
+  }
 
   updateTag("daily-records");
   revalidatePath("/daily-records");
-  redirect(`/daily-records?animalId=${existing.animalId}`);
+  redirect(`/daily-records?animalId=${animalId}`);
 }
 
 export async function clearDailyRecordEvent(
@@ -268,6 +342,44 @@ export async function quickUpdateExcretion(
       recordId: existing.id,
     };
   } else if (newValue !== null) {
+    try {
+      return await createExcretionRecord();
+    } catch (e) {
+      if (!isDuplicateError(e)) throw e;
+      // ほとんど同時に他の人が同じ枠を作った場合。できた記録に入れ直す。
+      const made = await prisma.dailyRecord.findFirst({
+        where: { animalId, recordDate, timeOfDay },
+        orderBy: { createdAt: "asc" },
+        select: { id: true, stoolCondition: true, urineAmount: true, stoolStaffName: true, urineStaffName: true },
+      });
+      if (!made) throw e;
+      await prisma.dailyRecord.update({
+        where: { id: made.id },
+        data: {
+          ...(field === "stool" ? { stoolCondition: newValue } : { urineAmount: newValue }),
+          ...staffData,
+        },
+      });
+      updateTag("daily-records");
+      return {
+        stoolCondition: field === "stool" ? newValue : made.stoolCondition,
+        urineAmount: field === "urine" ? newValue : made.urineAmount,
+        stoolStaffName: field === "stool" ? staffName : made.stoolStaffName,
+        urineStaffName: field === "urine" ? staffName : made.urineStaffName,
+        recordId: made.id,
+      };
+    }
+  } else {
+    return {
+      stoolCondition: null,
+      urineAmount: null,
+      stoolStaffName: null,
+      urineStaffName: null,
+      recordId: "",
+    };
+  }
+
+  async function createExcretionRecord() {
     const created = await prisma.dailyRecord.create({
       data: {
         animalId,
@@ -299,14 +411,6 @@ export async function quickUpdateExcretion(
       stoolStaffName: created.stoolStaffName,
       urineStaffName: created.urineStaffName,
       recordId: created.id,
-    };
-  } else {
-    return {
-      stoolCondition: null,
-      urineAmount: null,
-      stoolStaffName: null,
-      urineStaffName: null,
-      recordId: "",
     };
   }
 }

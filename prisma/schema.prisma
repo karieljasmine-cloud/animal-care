@@ -86,6 +86,10 @@ model DailyRecord {
   notes          String?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
+
+  // 同じ個体・同じ日・同じ時間帯の記録は1つまで。
+  // アプリ側でも重複を作らないようにしているが、最後の砦としてDBでも弾く。
+  @@unique([animalId, recordDate, timeOfDay])
 }
 
 model Medication {
